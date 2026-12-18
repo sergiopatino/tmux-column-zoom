@@ -11,10 +11,14 @@ checksum: prints the 4-hex-digit tmux layout checksum for layout_body
 """
 
 import re
+import json
 import sys
 
 
 def checksum(layout):
+    # tmux 3.8+ uses a JSON subset for layouts and accepts it directly.
+    if layout.lstrip().startswith('{'):
+        return layout
     c = 0
     for ch in layout:
         c = (c >> 1) | ((c & 1) << 15)
@@ -31,6 +35,35 @@ def zoom_column(layout, col_left, zoomed_index, zoomed_h):
     col_left = int(col_left)
     zoomed_index = int(zoomed_index)
     zoomed_h = int(zoomed_h)
+
+    if layout.lstrip().startswith('{'):
+        root = json.loads(layout)
+        matches = []
+
+        def find_vertical_columns(node):
+            if not isinstance(node, dict):
+                return
+            children = node.get('c', [])
+            if (node.get('t') == 'v' and node.get('x') == col_left
+                    and len(children) > 1
+                    and all(child.get('t') == 'p'
+                            and child.get('x') == col_left
+                            for child in children)):
+                matches.append(node)
+            for child in children:
+                find_vertical_columns(child)
+
+        find_vertical_columns(root.get('L', root))
+        if not matches:
+            return layout
+
+        block = matches[0]
+        y = block['y']
+        for pane in block['c']:
+            pane['h'] = zoomed_h if pane.get('i') == zoomed_index else 1
+            pane['y'] = y
+            y += pane['h'] + 1
+        return json.dumps(root, separators=(',', ':'))
 
     def rewrite_block(m):
         block = m.group(0)

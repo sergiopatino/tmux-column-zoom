@@ -80,7 +80,11 @@ apply_layout() {
     local layout_body="$2"
     local checksum
     checksum="$(python3 "$D_SCRIPTS/layout_zoom.py" checksum "$layout_body")"
-    $TMUX_BIN select-layout -t "$window_id" "${checksum},${layout_body}"
+    if [[ "$layout_body" == \{* ]]; then
+        $TMUX_BIN select-layout -t "$window_id" "$layout_body"
+    else
+        $TMUX_BIN select-layout -t "$window_id" "${checksum},${layout_body}"
+    fi
 }
 
 # ---------------------------------------------------------------------------
@@ -143,7 +147,11 @@ column_zoom() {
     # Save the current full layout body before modifying anything.
     local saved_layout full_layout
     full_layout="$($TMUX_BIN display-message -p -t "$window_id" '#{window_layout}')"
-    saved_layout="${full_layout#*,}"  # strip leading checksum
+    if [[ "$full_layout" == \{* ]]; then
+        saved_layout="$full_layout"
+    else
+        saved_layout="${full_layout#*,}"  # strip legacy leading checksum
+    fi
 
     # Calculate total column height.
     local total_h=0
@@ -159,9 +167,9 @@ column_zoom() {
     #       = (total_h + num_siblings) - num_siblings*2 = total_h - num_siblings
     local zoomed_h=$(( total_h - num_siblings ))
 
-    # The layout string uses the numeric part of pane_id (e.g. %31 -> 31).
+    # Layout nodes store pane_index, not the numeric part of pane_id.
     local zoomed_index
-    zoomed_index="${this_pane#%}"
+    zoomed_index="$($TMUX_BIN display-message -p -t "$this_pane" '#{pane_index}')"
 
     # Build the new layout by rewriting the column block atomically.
     local new_layout
